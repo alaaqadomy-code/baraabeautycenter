@@ -9,13 +9,19 @@
  *   • ≥ 14 يوماً بين تاريخ الدفعة وآخر دفعة قبلها، ولا تاريخ في المستقبل (قرار علاء 23 نوفمبر 2026 بعد استشارة مستقلة).
  *   • لا صفحة في الدفعة عُدّلت في دفعة خلال آخر 28 يوماً: كل صفحة تُقاس وحدها 28 يوماً قبل أن تُمسّ ثانية.
  *   • إقرار المراجعة في الملف: "_review": { "humanizer": true, "date": "YYYY-MM-DD" } (ولا يُعدّ صفحة).
+ *   node scripts/apply-patch.mjs <patch.json> --check   → يفحص البوابات فقط (رمز 1 عند أي رفض، 0 عند القبول) بلا أي كتابة؛
+ *     وهو السلوك الأوتوماتيكي في مواقع وضع dist (تُعدَّل يدوياً، فلا كتابة من الأداة) حتى يُفحص التزامها بالدفعة قبل التعديل اليدوي (24 نوفمبر 2026)
  *   node scripts/apply-patch.mjs --selftest   → 7 حالات مزروعة لبوابات الدفعة (13)
  */
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-export const MAX_BATCH = Number(process.env.MAX_BATCH || 5), GAP_DAYS = 14, REPEAT_DAYS = 28;
+export const MAX_BATCH = Number(process.env.MAX_BATCH || 5), GAP_DAYS = 14, REPEAT_DAYS = 28, LIGHT_DAYS = 14;
+// قرار علاء 25 نوفمبر 2026: صفحة عُدّل عنوانها ووصفها في نتائج البحث فقط تُقفل 14 يوماً (أثر النقر يظهر سريعاً)، وأي تعديل محتوى (H1، نص، أسئلة) 28 يوماً
+export const LIGHT_FIELDS = ['metaTitle', 'metaDescription', 'seoTitle', 'seoDescription'];
+/** مفاتيح دفعة كل حقولها عنوان/وصف بحث فقط. */
+export const lightSlugs = (j) => Object.entries(j).filter(([k, v]) => !k.startsWith('_') && v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length && Object.keys(v).every((x) => LIGHT_FIELDS.includes(x))).map(([k]) => k);
 // «اليوم» بالتوقيت المحلي (عمّان) لا UTC: بين منتصف الليل والثالثة فجراً كان UTC يرفض دفعة بتاريخ اليوم المحلي
 export const localDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 /** آخر تاريخ دفعة في مجلد الدفعات (أسماء تبدأ بـ YYYY-MM-DD)، أو null. */
@@ -23,7 +29,7 @@ export const lastBatchDate = (dir = "content-plan/patches") => (existsSync(dir) 
 const DATE = (f) => basename(f).match(/^(\d{4}-\d{2}-\d{2})/)?.[1] ?? null;
 
 /** بوابات الدفعة. files: [{name, slugs:[...]}] كل ملفات مجلد الدفعات (ومنها الهدف)، target: اسم الملف. */
-export function batchGate(files, target, review, today = localDay(), inPatchesDir = true) {
+export function batchGate(files, target, review, today = localDay(), inPatchesDir = true, modified = new Map()) {
   const errs = []; const d = DATE(target);
   if (!inPatchesDir) errs.push('ملف الدفعة يجب أن يكون في content-plan/patches/ (وإلا لا تراه بوابة الوتيرة ولا القياس)');
   if (!d) return [...errs, `اسم الملف لا يبدأ بتاريخ الدفعة YYYY-MM-DD: ${basename(target)}`];
@@ -34,9 +40,16 @@ export function batchGate(files, target, review, today = localDay(), inPatchesDi
   const prev = [...new Set(files.map((f) => DATE(f.name)).filter((x) => x && x < d))].sort().pop();
   if (prev) { const gap = (Date.parse(d) - Date.parse(prev)) / 864e5; if (gap < GAP_DAYS) errs.push(`آخر دفعة ${prev} قبل ${gap} يوماً فقط (< ${GAP_DAYS})؛ انتظر`); }
   // صفحة عُدّلت خلال آخر 28 يوماً لا تُمسّ قبل أن يُقاس تعديلها (علامات القوالب وصناديق الروابط تُعدّ بصفحاتها)
-  const recent = new Set(files.filter((f) => { const x = DATE(f.name); return x && x < d && (Date.parse(d) - Date.parse(x)) / 864e5 < REPEAT_DAYS; }).flatMap((f) => f.slugs));
+  const age = (f) => { const x = DATE(f.name); return x && x < d ? (Date.parse(d) - Date.parse(x)) / 864e5 : null; };
+  const recent = new Set(files.flatMap((f) => { const a = age(f); return a == null ? [] : f.slugs.filter((s) => a < ((f.light ?? []).includes(s) ? LIGHT_DAYS : REPEAT_DAYS)); }));
+  // صفحة لها سجل دفعة خلال 28 يوماً يحكمها نوع تلك الدفعة، لا تاريخ البناء
+  const known = new Set(files.flatMap((f) => { const a = age(f); return a != null && a < REPEAT_DAYS ? f.slugs : []; }));
   const again = [...same].filter((s) => recent.has(s));
-  if (again.length) errs.push(`${again.length} صفحة عُدّلت في دفعة خلال آخر ${REPEAT_DAYS} يوماً ولم تُقس بعد: ${again.slice(0, 5).join('، ')}`);
+  if (again.length) errs.push(`${again.length} صفحة عُدّلت في دفعة ولم تُقس بعد (القفل ${LIGHT_DAYS} يوماً للعنوان والوصف و${REPEAT_DAYS} للمحتوى): ${again.slice(0, 5).join('، ')}`);
+  // وتعديل سبق الحزمة (بلا ملف دفعة) يُقرأ من تاريخ الصفحة في البناء (dateModified/datePublished): ثغرة ترجمة 24 نوفمبر 2026،
+  // مجلد الدفعات فارغ فمرّت صفحات عُدّلت في 5 و21 نوفمبر
+  const pre = [...same].filter((s) => { const m = modified.get(s); return !recent.has(s) && !known.has(s) && m && m < d && (Date.parse(d) - Date.parse(m)) / 864e5 < REPEAT_DAYS; });
+  if (pre.length) errs.push(`${pre.length} صفحة تاريخ تعديلها في البناء خلال آخر ${REPEAT_DAYS} يوماً ولم يُقس بعد: ${pre.slice(0, 5).map((x) => `${x} (${modified.get(x)})`).join('، ')}`);
   if (!(review && review.humanizer === true && /^\d{4}-\d{2}-\d{2}$/.test(review.date ?? ''))) errs.push('لا إقرار مراجعة: أضف "_review": { "humanizer": true, "date": "YYYY-MM-DD" } بعد مراجعة كل نص بـ humanizer');
   return errs;
 }
@@ -56,6 +69,11 @@ if (process.argv.includes('--selftest')) {
     ['تاريخ مستقبلي', batchGate([{ name: '2027-01-01-a.json', slugs: s(1) }], '2027-01-01-a.json', ok, '2026-12-20'), 1],
     ['تاريخ ماضٍ للتحايل على 28 يوماً', batchGate([{ name: '2026-11-22-a.json', slugs: s(5) }, { name: '2026-10-01-x.json', slugs: s(3) }], '2026-10-01-x.json', ok, '2026-11-25'), 1],
     ['علامة صناديق بـ4 صفحات ثم دفعة بصفحتين في اليوم نفسه', batchGate([{ name: '2026-12-20-anchors-boxes.json', slugs: s(4) }, { name: '2026-12-20-a.json', slugs: ['x', 'y'] }], '2026-12-20-a.json', ok, '2026-12-20'), 1],
+    ['صفحة عُدّلت قبل الحزمة بـ19 يوماً (تاريخها في البناء)', batchGate([{ name: '2026-11-24-a.json', slugs: ['a', 'b'] }], '2026-11-24-a.json', ok, '2026-11-24', true, new Map([['a', '2026-11-05']])), 1],
+    ['صفحة عُدّلت قبل الحزمة بـ40 يوماً', batchGate([{ name: '2026-11-24-a.json', slugs: ['a'] }], '2026-11-24-a.json', ok, '2026-11-24', true, new Map([['a', '2026-10-15']])), 0],
+    ['عنوان ووصف فقط قبل 14 يوماً: يُسمح', batchGate([{ name: '2026-12-06-a.json', slugs: ['a', 'b'], light: ['a', 'b'] }, { name: '2026-12-20-a.json', slugs: ['a'] }], '2026-12-20-a.json', ok, '2026-12-20', true, new Map([['a', '2026-12-06']])), 0],
+    ['عنوان ووصف فقط قبل 13 يوماً: يُمنع', batchGate([{ name: '2026-12-07-a.json', slugs: ['a'], light: ['a'] }, { name: '2026-12-20-a.json', slugs: ['a'] }], '2026-12-20-a.json', ok, '2026-12-20'), 2],
+    ['محتوى قبل 14 يوماً وعنوان لصفحة أخرى: الصفحة المحتوى مقفلة', batchGate([{ name: '2026-12-06-a.json', slugs: ['a', 'b'], light: ['b'] }, { name: '2026-12-20-a.json', slugs: ['a'] }], '2026-12-20-a.json', ok, '2026-12-20'), 1],
     ['ملف خارج مجلد الدفعات', batchGate([], 'C:/tmp/2026-12-20-a.json', ok, '2026-12-20', false), 1],
   ];
   let bad = 0; for (const [n, e, want] of T) { const g = e.length === want; bad += !g; console.log(`${g ? '✓' : '✗'} ${n}: ${e.length} رفض${e.length ? ' · ' + e.join(' | ') : ''}`); }
@@ -64,14 +82,30 @@ if (process.argv.includes('--selftest')) {
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const file = process.argv[2]; const dry = process.argv.includes('--dry');
-  if (!file) { console.error('الاستخدام: node scripts/apply-patch.mjs <patch.json> [--dry] | --selftest'); process.exit(1); }
-  const { _review, ...patches } = JSON.parse(readFileSync(file, 'utf8')); const today = localDay();
+  if (!file) { console.error('الاستخدام: node scripts/apply-patch.mjs <patch.json> [--dry|--check] | --selftest'); process.exit(1); }
+  // --check على دفعة طُبّقت سابقاً يفحصها كما كانت يوم تطبيقها (اليوم = تاريخ اسمها): شرط «تاريخ الدفعة = اليوم» يمنع تقديم التاريخ
+  // عند الكتابة، و--check لا يكتب شيئاً (tafseeljo، 24 نوفمبر 2026). بلا --check يبقى اليوم المحلي الحقيقي.
+  const { _review, ...patches } = JSON.parse(readFileSync(file, 'utf8')); const check = process.argv.includes('--check');
+  // مفاتيح التوثيق (_mode، _28days، _source، _violation…) ليست صفحات: كانت تُعدّ في الرسالة («6 صفحة» لدفعة من 4 أو 5) وفي حد الخمس
+  // حين يكون الملف خارج مجلد الدفعات (tafseeljo وunlockaccounts، 24 نوفمبر 2026)
+  for (const k of Object.keys(patches)) if (k.startsWith('_')) delete patches[k];
+  const today = check && /^\d{4}-\d{2}-\d{2}/.test(basename(file)) && basename(file).slice(0, 10) <= localDay() ? basename(file).slice(0, 10) : localDay();
   const dir = dirname(file); const files = existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => ({ name: f, slugs: (() => { const j = JSON.parse(readFileSync(`${dir}/${f}`, 'utf8')); return [...Object.keys(j).filter((k) => !k.startsWith('_')), ...(j._pages ?? []).map((u) => String(u).split('/').pop())]; })() })) : [];
+  for (const f of files) { try { f.light = lightSlugs(JSON.parse(readFileSync(`${dir}/${f.name}`, 'utf8'))); } catch { f.light = []; } }
   if (!files.some((f) => f.name === basename(file))) files.push({ name: basename(file), slugs: Object.keys(patches) });
   const inPatches = resolve(dir).toLowerCase() === resolve('content-plan/patches').toLowerCase();
-  const gate = batchGate(files, file, _review, today, inPatches);
+  // آخر تاريخ نشر/تعديل لكل صفحة من JSON-LD في البناء (إن وُجد)، بآخر جزء من الرابط مفتاحاً كمفاتيح الدفعة
+  const modified = new Map(); const dist = await import('./_dist.mjs');
+  if (existsSync(dist.DIST)) for (const p of dist.pages()) {
+    const ds = [...p.html.matchAll(/"date(?:Published|Modified)"\s*:\s*"(\d{4}-\d{2}-\d{2})/g)].map((m) => m[1]).sort();
+    if (!ds.length) continue; let k = p.url.replace(/\/$/, '').split('/').pop() || '/'; try { k = decodeURIComponent(k); } catch {} modified.set(k, ds.pop());
+  }
+  const gate = batchGate(files, file, _review, today, inPatches, modified);
   if (gate.length) { console.log('✗ بوابات الدفعة:'); gate.forEach((e) => console.log('  ✗ ' + e)); process.exit(1); }
-  (await import('./_config.mjs')).requireFull('apply-patch');
+  // --check أو وضع dist: البوابات اجتازت، لا كتابة (كان requireFull يخرج بـ2 فلا يُعرف أن الدفعة سليمة)
+  const cfg = await import('./_config.mjs');
+  if (process.argv.includes('--check') || !cfg.isFull()) { console.log(`✓ بوابات الدفعة كلها مقبولة (${basename(file)}: ${Object.keys(patches).length} صفحة) · فحص بلا كتابة`); process.exit(0); }
+  cfg.requireFull('apply-patch');
   const { writePage, readPage } = await import('./_content.mjs');
   let pages = 0, edits = 0;
   for (const [slug, patch] of Object.entries(patches)) {

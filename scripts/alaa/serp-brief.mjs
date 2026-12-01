@@ -28,7 +28,9 @@ async function analyse(url) {
     const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130', 'Accept-Language': 'ar,en;q=0.8' }, redirect: 'follow', signal: AbortSignal.timeout(25000) });
     if (!r.ok) return { url, error: `HTTP ${r.status}` };
     const h = await r.text();
-    const main = h.match(/<main[\s\S]*?<\/main>/)?.[0] || h.match(/<article[\s\S]*?<\/article>/)?.[0] || h;
+    // القوائم الجانبية والتذييل والتنقل ليست محتوى المنافس: تُحذف قبل قراءة العناوين، حتى حين لا يوجد <main> ولا <article>
+    // (موجز «محذوف» في unlockaccounts التقط «مسلسلات» و«آيتونز» من قوائم جانبية، 24 نوفمبر 2026)
+    const main = (h.match(/<main[\s\S]*?<\/main>/)?.[0] || h.match(/<article[\s\S]*?<\/article>/)?.[0] || h).replace(/<(aside|nav|footer|header|form)\b[\s\S]*?<\/\1>/gi, ' ').replace(/<(div|section|ul)\b[^>]*(class|id)="[^"]*(sidebar|widget|related|footer|menu|comments?)[^"]*"[\s\S]*?<\/\1>/gi, ' ');
     const heads = [...main.matchAll(/<h([1-3])[^>]*>([\s\S]*?)<\/h\1>/g)].map((m) => ({ lvl: +m[1], text: strip(m[2]) })).filter((x) => x.text && x.text.length < 160 && !/^(related|faq|share|comments?|subscribe|menu|contact|categor|tags?|recent posts|.*tourism$|مقالات ذات صلة|منشورات ذات صلة|ذات صلة|اقرأ أيضا|الأسئلة الشائعة|شارك|التعليقات|القائمة|التصنيفات|أحدث المقالات|похожие|комментарии)/i.test(x.text));
     const words = strip(main).split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
     const schema = [...h.matchAll(/"@type"\s*:\s*"([^"]+)"/g)].map((m) => m[1]);
@@ -62,7 +64,15 @@ if (opt.page) {
   const ours = mainOf(pg.html); const body = new Set(cw(text(ours))); const ourWords = text(ours).split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
   // موضوع منافس مغطّى إن وردت 70% من كلماته الجوهرية في نص صفحتنا
   const topics = new Map(); for (const r of ok) for (const x of r.heads.filter((h) => h.lvl === 2)) { const k = cw(x.text).sort().join(' '); if (k) topics.set(k, { text: x.text, n: (topics.get(k)?.n ?? 0) + 1 }); }
-  const missing = [...topics.entries()].filter(([k]) => { const w = k.split(' '); return w.filter((x) => body.has(x)).length / w.length < 0.7; }).map(([, v]) => v).sort((a, b) => b.n - a.n);
+  // موضوع عند منافس واحد بلا أي كلمة من الكلمة المستهدفة = ضجيج من موقعه (روابط داخل <main> بعناوين: «آيتونز» في موجز
+  // «حساب انستقرام محذوف»، unlockaccounts 24 نوفمبر 2026). يبقى ما يذكره منافسان فأكثر، أو ما يحمل كلمة من الكلمة المستهدفة.
+  // المقارنة بجذر تقريبي: بلا «ال/وال/بال/لل» وأول 4 أحرف، فتتطابق «المورفيوس» و«مورفيس» و«المحذوف» و«محذوف»
+  const root = (w) => w.replace(/^(وال|بال|كال|فال|ال|لل)/, '').slice(0, 4);
+  const kwWords = new Set(cw(opt.kw || '').map(root));
+  // كلمة مستهدفة من كلمتين فأكثر تحتاج جذرين متطابقين: جذر عام وحده («حساب») كان يمرّر «حذف حساب icloud» (unlockaccounts)
+  const need = Math.min(2, kwWords.size);
+  const relevant = ([k, v]) => v.n >= 2 || !kwWords.size || new Set(k.split(' ').map(root).filter((r) => kwWords.has(r))).size >= need;
+  const missing = [...topics.entries()].filter(([k]) => { const w = k.split(' '); return w.filter((x) => body.has(x)).length / w.length < 0.7; }).filter(relevant).map(([, v]) => v).sort((a, b) => b.n - a.n);
   md += `## الناقص في صفحتنا ${opt.page}\n\n- طول صفحتنا: ${ourWords} كلمة · وسيط المنافسين: ${median} كلمة (للمعلومة فقط، لا هدف).\n- ${missing.length} موضوعاً عند المنافسين لا تغطيه صفحتنا${missing.length ? ' (الأكثر تكراراً أولاً):' : '.'}\n${missing.map((m) => `  - ${m.text}${m.n > 1 ? ` (عند ${m.n} منافسين)` : ''}`).join('\n')}\n\n**أضف الناقص فقط**، وفقط ما يخدم نية «${opt.kw || ''}» ولا تملكه صفحة أخرى في الموقع (\`check-similarity\` و\`check-cannibalization\` بعد البناء). لا توسيع لبلوغ رقم.\n\n`;
   console.log(`صفحتنا ${ourWords} كلمة · وسيط المنافسين ${median} · ناقص: ${missing.length} موضوعاً`);
 }
