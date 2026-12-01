@@ -6,7 +6,7 @@
  * بوابات الدفعة (قرار علاء 23 نوفمبر 2026، البند 3 و5 و7 في الحزمة؛ تعمل مع --dry أيضاً):
  *   • اسم الملف يبدأ بتاريخ الدفعة YYYY-MM-DD، والدفعة = كل ملفات ذلك التاريخ مجتمعة.
  *   • ≤ MAX_BATCH صفحات (افتراضي 5) في تاريخ الدفعة كله.
- *   • ≥ 14 يوماً بين تاريخ الدفعة وآخر دفعة قبلها، ولا تاريخ في المستقبل (قرار علاء 23 نوفمبر 2026 بعد استشارة مستقلة).
+ *   • ≥ 7 أيام بين تاريخ الدفعة وآخر دفعة قبلها، ولا تاريخ في المستقبل (قرار علاء 1 ديسمبر 2026: دورة أسبوعية بصفحات مختلفة؛ كان 14 بقرار 23 نوفمبر. قفل الصفحة نفسها لم يتغيّر).
  *   • لا صفحة في الدفعة عُدّلت في دفعة خلال آخر 28 يوماً: كل صفحة تُقاس وحدها 28 يوماً قبل أن تُمسّ ثانية.
  *   • إقرار المراجعة في الملف: "_review": { "humanizer": true, "date": "YYYY-MM-DD" } (ولا يُعدّ صفحة).
  *   node scripts/apply-patch.mjs <patch.json> --check   → يفحص البوابات فقط (رمز 1 عند أي رفض، 0 عند القبول) بلا أي كتابة؛
@@ -17,7 +17,7 @@ import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-export const MAX_BATCH = Number(process.env.MAX_BATCH || 5), GAP_DAYS = 14, REPEAT_DAYS = 28, LIGHT_DAYS = 14;
+export const MAX_BATCH = Number(process.env.MAX_BATCH || 5), GAP_DAYS = 7, REPEAT_DAYS = 28, LIGHT_DAYS = 14;
 // قرار علاء 25 نوفمبر 2026: صفحة عُدّل عنوانها ووصفها في نتائج البحث فقط تُقفل 14 يوماً (أثر النقر يظهر سريعاً)، وأي تعديل محتوى (H1، نص، أسئلة) 28 يوماً
 export const LIGHT_FIELDS = ['metaTitle', 'metaDescription', 'seoTitle', 'seoDescription'];
 /** مفاتيح دفعة كل حقولها عنوان/وصف بحث فقط. */
@@ -63,7 +63,9 @@ if (process.argv.includes('--selftest')) {
     ['بعد 14 يوماً بصفحات مختلفة', batchGate([{ name: '2026-12-06-a.json', slugs: ['a', 'b'] }, { name: '2026-12-20-a.json', slugs: ['c', 'd'] }], '2026-12-20-a.json', ok, '2026-12-20'), 0],
     ['بعد 14 يوماً بصفحة مكررة', batchGate([{ name: '2026-12-06-a.json', slugs: ['a', 'b'] }, { name: '2026-12-20-a.json', slugs: ['b', 'c'] }], '2026-12-20-a.json', ok, '2026-12-20'), 1],
     ['صفحة من علامة قالب قبل 20 يوماً', batchGate([{ name: '2026-11-30-template.json', slugs: s(40) }, { name: '2026-12-20-a.json', slugs: ['p7'] }], '2026-12-20-a.json', ok, '2026-12-20'), 1],
-    ['دفعة بعد 10 أيام', batchGate([{ name: '2026-11-22-a.json', slugs: s(3) }, { name: '2026-12-02-a.json', slugs: ['x', 'y', 'z'] }], '2026-12-02-a.json', ok, '2026-12-02'), 1],
+    ['دفعة بعد 6 أيام بصفحات مختلفة: يُمنع', batchGate([{ name: '2026-11-26-a.json', slugs: s(3) }, { name: '2026-12-02-a.json', slugs: ['x', 'y', 'z'] }], '2026-12-02-a.json', ok, '2026-12-02'), 1],
+    ['دفعة بعد 7 أيام بصفحات مختلفة: يُسمح', batchGate([{ name: '2026-11-25-a.json', slugs: s(3) }, { name: '2026-12-02-a.json', slugs: ['x', 'y', 'z'] }], '2026-12-02-a.json', ok, '2026-12-02'), 0],
+    ['دفعة بعد 7 أيام بصفحة محتوى مكررة: القفل 28 باقٍ', batchGate([{ name: '2026-11-25-a.json', slugs: s(3) }, { name: '2026-12-02-a.json', slugs: ['p0', 'y'] }], '2026-12-02-a.json', ok, '2026-12-02'), 1],
     ['بلا إقرار humanizer', batchGate([{ name: '2026-12-20-a.json', slugs: s(2) }], '2026-12-20-a.json', undefined, '2026-12-20'), 1],
     ['اسم بلا تاريخ', batchGate([], 'batch.json', ok, '2026-12-20'), 1],
     ['تاريخ مستقبلي', batchGate([{ name: '2027-01-01-a.json', slugs: s(1) }], '2027-01-01-a.json', ok, '2026-12-20'), 1],
@@ -72,7 +74,7 @@ if (process.argv.includes('--selftest')) {
     ['صفحة عُدّلت قبل الحزمة بـ19 يوماً (تاريخها في البناء)', batchGate([{ name: '2026-11-24-a.json', slugs: ['a', 'b'] }], '2026-11-24-a.json', ok, '2026-11-24', true, new Map([['a', '2026-11-05']])), 1],
     ['صفحة عُدّلت قبل الحزمة بـ40 يوماً', batchGate([{ name: '2026-11-24-a.json', slugs: ['a'] }], '2026-11-24-a.json', ok, '2026-11-24', true, new Map([['a', '2026-10-15']])), 0],
     ['عنوان ووصف فقط قبل 14 يوماً: يُسمح', batchGate([{ name: '2026-12-06-a.json', slugs: ['a', 'b'], light: ['a', 'b'] }, { name: '2026-12-20-a.json', slugs: ['a'] }], '2026-12-20-a.json', ok, '2026-12-20', true, new Map([['a', '2026-12-06']])), 0],
-    ['عنوان ووصف فقط قبل 13 يوماً: يُمنع', batchGate([{ name: '2026-12-07-a.json', slugs: ['a'], light: ['a'] }, { name: '2026-12-20-a.json', slugs: ['a'] }], '2026-12-20-a.json', ok, '2026-12-20'), 2],
+    ['عنوان ووصف فقط قبل 13 يوماً: يُمنع', batchGate([{ name: '2026-12-07-a.json', slugs: ['a'], light: ['a'] }, { name: '2026-12-20-a.json', slugs: ['a'] }], '2026-12-20-a.json', ok, '2026-12-20'), 1],
     ['محتوى قبل 14 يوماً وعنوان لصفحة أخرى: الصفحة المحتوى مقفلة', batchGate([{ name: '2026-12-06-a.json', slugs: ['a', 'b'], light: ['b'] }, { name: '2026-12-20-a.json', slugs: ['a'] }], '2026-12-20-a.json', ok, '2026-12-20'), 1],
     ['ملف خارج مجلد الدفعات', batchGate([], 'C:/tmp/2026-12-20-a.json', ok, '2026-12-20', false), 1],
   ];
