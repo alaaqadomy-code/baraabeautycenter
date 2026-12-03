@@ -40,16 +40,19 @@ export function batchGate(files, target, review, today = localDay(), inPatchesDi
   const prev = [...new Set(files.map((f) => DATE(f.name)).filter((x) => x && x < d))].sort().pop();
   if (prev) { const gap = (Date.parse(d) - Date.parse(prev)) / 864e5; if (gap < GAP_DAYS) errs.push(`آخر دفعة ${prev} قبل ${gap} يوماً فقط (< ${GAP_DAYS})؛ انتظر`); }
   // صفحة عُدّلت خلال آخر 28 يوماً لا تُمسّ قبل أن يُقاس تعديلها (علامات القوالب وصناديق الروابط تُعدّ بصفحاتها)
+  // مفتاح دفعة بمسار كامل (ar/blog/x) كان لا يطابق علامة القالب ولا تاريخ البناء (كلاهما بآخر جزء x) فيسقط القفل بصمت (المطار القديم، 3 ديسمبر 2026).
+  // المطابقة بآخر جزء للطرفين؛ حد الخمس يبقى على المفاتيح كما هي حتى لا تُعدّ ar/x وen/x صفحة واحدة.
+  const K = (x) => { let k = String(x).split('/').filter(Boolean).pop() || '/'; try { k = decodeURIComponent(k); } catch {} return k; };
   const age = (f) => { const x = DATE(f.name); return x && x < d ? (Date.parse(d) - Date.parse(x)) / 864e5 : null; };
-  const recent = new Set(files.flatMap((f) => { const a = age(f); return a == null ? [] : f.slugs.filter((s) => a < ((f.light ?? []).includes(s) ? LIGHT_DAYS : REPEAT_DAYS)); }));
+  const recent = new Set(files.flatMap((f) => { const a = age(f); return a == null ? [] : f.slugs.filter((s) => a < ((f.light ?? []).includes(s) ? LIGHT_DAYS : REPEAT_DAYS)).map(K); }));
   // صفحة لها سجل دفعة خلال 28 يوماً يحكمها نوع تلك الدفعة، لا تاريخ البناء
-  const known = new Set(files.flatMap((f) => { const a = age(f); return a != null && a < REPEAT_DAYS ? f.slugs : []; }));
-  const again = [...same].filter((s) => recent.has(s));
+  const known = new Set(files.flatMap((f) => { const a = age(f); return a != null && a < REPEAT_DAYS ? f.slugs.map(K) : []; }));
+  const again = [...same].filter((s) => recent.has(K(s)));
   if (again.length) errs.push(`${again.length} صفحة عُدّلت في دفعة ولم تُقس بعد (القفل ${LIGHT_DAYS} يوماً للعنوان والوصف و${REPEAT_DAYS} للمحتوى): ${again.slice(0, 5).join('، ')}`);
   // وتعديل سبق الحزمة (بلا ملف دفعة) يُقرأ من تاريخ الصفحة في البناء (dateModified/datePublished): ثغرة ترجمة 24 نوفمبر 2026،
   // مجلد الدفعات فارغ فمرّت صفحات عُدّلت في 5 و21 نوفمبر
-  const pre = [...same].filter((s) => { const m = modified.get(s); return !recent.has(s) && !known.has(s) && m && m < d && (Date.parse(d) - Date.parse(m)) / 864e5 < REPEAT_DAYS; });
-  if (pre.length) errs.push(`${pre.length} صفحة تاريخ تعديلها في البناء خلال آخر ${REPEAT_DAYS} يوماً ولم يُقس بعد: ${pre.slice(0, 5).map((x) => `${x} (${modified.get(x)})`).join('، ')}`);
+  const pre = [...same].filter((s) => { const m = modified.get(K(s)); return !recent.has(K(s)) && !known.has(K(s)) && m && m < d && (Date.parse(d) - Date.parse(m)) / 864e5 < REPEAT_DAYS; });
+  if (pre.length) errs.push(`${pre.length} صفحة تاريخ تعديلها في البناء خلال آخر ${REPEAT_DAYS} يوماً ولم يُقس بعد: ${pre.slice(0, 5).map((x) => `${x} (${modified.get(K(x))})`).join('، ')}`);
   if (!(review && review.humanizer === true && /^\d{4}-\d{2}-\d{2}$/.test(review.date ?? ''))) errs.push('لا إقرار مراجعة: أضف "_review": { "humanizer": true, "date": "YYYY-MM-DD" } بعد مراجعة كل نص بـ humanizer');
   return errs;
 }
@@ -76,6 +79,10 @@ if (process.argv.includes('--selftest')) {
     ['عنوان ووصف فقط قبل 14 يوماً: يُسمح', batchGate([{ name: '2026-12-06-a.json', slugs: ['a', 'b'], light: ['a', 'b'] }, { name: '2026-12-20-a.json', slugs: ['a'] }], '2026-12-20-a.json', ok, '2026-12-20', true, new Map([['a', '2026-12-06']])), 0],
     ['عنوان ووصف فقط قبل 13 يوماً: يُمنع', batchGate([{ name: '2026-12-07-a.json', slugs: ['a'], light: ['a'] }, { name: '2026-12-20-a.json', slugs: ['a'] }], '2026-12-20-a.json', ok, '2026-12-20'), 1],
     ['محتوى قبل 14 يوماً وعنوان لصفحة أخرى: الصفحة المحتوى مقفلة', batchGate([{ name: '2026-12-06-a.json', slugs: ['a', 'b'], light: ['b'] }, { name: '2026-12-20-a.json', slugs: ['a'] }], '2026-12-20-a.json', ok, '2026-12-20'), 1],
+    ['مفتاح بمسار كامل وصفحته في علامة قالب بآخر جزء', batchGate([{ name: '2026-11-30-template.json', slugs: s(40) }, { name: '2026-12-20-a.json', slugs: ['ar/blog/p7'] }], '2026-12-20-a.json', ok, '2026-12-20'), 1],
+    ['علامة بمسار كامل ومفتاح قصير', batchGate([{ name: '2026-12-06-a.json', slugs: ['ar/blog/a'] }, { name: '2026-12-20-a.json', slugs: ['a'] }], '2026-12-20-a.json', ok, '2026-12-20'), 1],
+    ['مفتاح بمسار كامل وتاريخ بنائه قبل 19 يوماً', batchGate([{ name: '2026-11-24-a.json', slugs: ['ar/blog/a'] }], '2026-11-24-a.json', ok, '2026-11-24', true, new Map([['a', '2026-11-05']])), 1],
+    ['ar/x وen/x في دفعة واحدة تُعدّان صفحتين', batchGate([{ name: '2026-12-20-a.json', slugs: ['ar/a', 'en/a', 'ar/b', 'en/b', 'ar/c', 'en/c'] }], '2026-12-20-a.json', ok, '2026-12-20'), 1],
     ['ملف خارج مجلد الدفعات', batchGate([], 'C:/tmp/2026-12-20-a.json', ok, '2026-12-20', false), 1],
   ];
   let bad = 0; for (const [n, e, want] of T) { const g = e.length === want; bad += !g; console.log(`${g ? '✓' : '✗'} ${n}: ${e.length} رفض${e.length ? ' · ' + e.join(' | ') : ''}`); }
