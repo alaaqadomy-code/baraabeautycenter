@@ -23,7 +23,7 @@ for (const { url, html, noindex } of all) {
     if (want ? !is(want[1]) : !LOCALES.some(([, l]) => is(l))) add(`lang/dir لا يطابق لغة الرابط${want ? ` (${want[1].join('/')})` : ''}`);
   }
   if (!noindex && !/property="og:image"/.test(html)) add('لا og:image');
-  for (const b of html.match(/<script type="application\/ld\+json">[\s\S]*?<\/script>/g) || []) {
+  for (const b of html.match(/<script[^>]*type="application\/ld\+json"[^>]*>[\s\S]*?<\/script>/g) || []) {
     try { JSON.parse(b.replace(/^<script[^>]*>/, '').replace(/<\/script>$/, '')); } catch { add('JSON-LD غير صالح'); }
   }
   if (!noindex && url !== '/404' && !/application\/ld\+json/.test(html)) add('لا JSON-LD');

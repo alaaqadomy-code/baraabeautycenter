@@ -33,6 +33,9 @@ export const DEFAULTS = {
   liveAssets: [],
   bannedLive: [],
   anchorBoxes: null,
+  // صناديق روابط قالبية خارج <aside>/<nav> تُستثنى من «المتن» في check-internal-links (24 نوفمبر 2026، tikorax: «من الموضوع نفسه»
+  // داخل <div> كان يضخّم الوارد إلى 13.9). ".صنف" = العنصر الحامل للصنف كاملاً؛ وغير ذلك = نص عنوان الصندوق (h2–h6) مع القائمة التي تليه
+  linkBoxes: [],
   typosPaths: ['src'], // مصادر المحتوى لفاحص الأخطاء العربية (md/mdx/ts/astro)
   trailingSlash: false, // روابط الموقع بشرطة أخيرة («/x/») تُقارن بها صفحات x/index.html
   // موقع متعدد اللغات: بادئة الرابط ← [lang, dir]، مثل {"/en": ["en","ltr"], "/ar": ["ar","rtl"]}. null = عربي فقط (ar/rtl)
@@ -61,6 +64,14 @@ function load() {
 export const CONFIG = load();
 export const isFull = () => CONFIG.mode === 'full';
 export const localSitemap = () => CONFIG.sitemapLocal ?? `${CONFIG.dist}/sitemap-0.xml`;
+/** روابط الخريطة المحلية؛ فهرس الخرائط (sitemapindex) يُفك إلى ملفاته في dist (ووردبريس: 10 خرائط فرعية، familysouq 25 نوفمبر 2026). */
+export function localSitemapUrls(file = localSitemap()) {
+  const x = readFileSync(file, 'utf8'), locs = [...x.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1].trim());
+  if (!/<sitemapindex/.test(x)) return locs;
+  return locs.flatMap((u) => { let p = new URL(u).pathname; try { p = decodeURIComponent(p); } catch {} const f = `${CONFIG.dist}${p}`; return existsSync(f) ? localSitemapUrls(f) : []; });
+}
+/** صيغة الرابط التي يعرفها URL Inspection: ترميز بأحرف كبيرة (ووردبريس يكتب %d8%ad فيرد «URL is unknown to Google»). */
+export const canonUrl = (u) => { try { return new URL(decodeURI(u)).href; } catch { return u; } };
 export const gscProperty = (host) => CONFIG.gscProperty ?? `sc-domain:${host}`;
 /** رسالة رفض موحّدة لأدوات الكتابة في وضع الفحص فقط. */
 export function requireFull(tool) {

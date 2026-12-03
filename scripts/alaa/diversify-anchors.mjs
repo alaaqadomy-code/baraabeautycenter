@@ -22,7 +22,8 @@ const inline = process.argv.includes('--inline');
 const apply = !inline && process.argv.includes('--apply');
 if (apply) {
   const last = lastBatchDate(); const gap = last ? (Date.parse(localDay()) - Date.parse(last)) / 864e5 : Infinity;
-  if (gap < GAP_DAYS) { console.error(`⛔ آخر دفعة ${last} قبل ${gap} يوماً (< ${GAP_DAYS})؛ تنويع الصناديق يمس صفحات كثيرة، فقِس أولاً`); process.exit(1); }
+  // تعديل قالب يمس صفحات كثيرة: يبقى 14 يوماً ولو نزل فاصل الدفعات إلى 7 (1 ديسمبر 2026)
+  const BOX_GAP = 14; if (gap < BOX_GAP) { console.error(`⛔ آخر دفعة ${last} قبل ${gap} يوماً (< ${BOX_GAP})؛ تنويع الصناديق يمس صفحات كثيرة، فقِس أولاً`); process.exit(1); }
   if (!process.argv.includes('--reviewed')) { console.error('⛔ أضف --reviewed بعد قراءة كل مرساة بديلة في التجربة (نص الرابط يظهر للقارئ)'); process.exit(1); }
 }
 const norm = (s) => s.replace(/[ً-ْـ]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/\s+/g, ' ').trim();

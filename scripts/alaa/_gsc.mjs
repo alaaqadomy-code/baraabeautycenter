@@ -28,14 +28,16 @@ async function newToken(scope) {
   if (!r.ok) throw new Error('token: ' + (await r.text()).slice(0, 200));
   return (await r.json()).access_token;
 }
-/** صفوف [{ keys:[...], clicks, impressions, ctr, position }] لآخر `days` يوماً (تنتهي قبل 3 أيام لتأخر البيانات). */
-export async function searchAnalytics(property, { days = 28, dimensions = ['query'], rowLimit = 5000, dimensionFilterGroups } = {}) {
+/** صفوف [{ keys:[...], clicks, impressions, ctr, position }] لآخر `days` يوماً (تنتهي قبل 3 أيام لتأخر البيانات).
+ * اختياريان لترشيح كلمات موقع جديد أغلب ظهوره في الأيام الأخيرة: `dataState: 'all'` يضم البيانات الطازجة غير النهائية، و`endDate: 'YYYY-MM-DD'` ينهي المدى عنده.
+ * الطازج يتغيّر بعد يومين: لا تُبنَ عليه أحكام قياس ولا قاعدة STOP. الافتراضي (النهائي حتى قبل 3 أيام) كما كان. */
+export async function searchAnalytics(property, { days = 28, dimensions = ['query'], rowLimit = 5000, dimensionFilterGroups, dataState, endDate } = {}) {
   const t = await token();
-  const end = new Date(Date.now() - 3 * 864e5), start = new Date(end - (days - 1) * 864e5);
+  const end = endDate ? new Date(endDate) : new Date(Date.now() - 3 * 864e5), start = new Date(end - (days - 1) * 864e5);
   const d = (x) => x.toISOString().slice(0, 10);
   const r = await fetch(`https://www.googleapis.com/webmasters/v3/sites/${encodeURIComponent(property)}/searchAnalytics/query`, {
     method: 'POST', headers: { authorization: `Bearer ${t}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ startDate: d(start), endDate: d(end), dimensions, rowLimit, dimensionFilterGroups }),
+    body: JSON.stringify({ startDate: d(start), endDate: d(end), dimensions, rowLimit, dimensionFilterGroups, dataState }),
   });
   if (!r.ok) throw new Error('searchAnalytics: ' + (await r.text()).slice(0, 300));
   return { startDate: d(start), endDate: d(end), rows: (await r.json()).rows ?? [] };

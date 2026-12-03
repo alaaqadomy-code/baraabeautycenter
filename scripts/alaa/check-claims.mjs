@@ -71,6 +71,8 @@ export function sentenceFault(raw, rawCtx = '') {
   const s = String(raw).replace(/[ً-ْٰـ]/g, ''), ctx = String(rawCtx).replace(/[ً-ْٰـ]/g, ''); // التشكيل والتطويل لا يغيّران الكلمة
   for (const r of RULES) {
     if (!DIRECTORY && SITE_RULES.has(r.name)) continue;
+    // ادعاء أكّده المالك نصاً يُسجَّل في الإعداد (verifiedClaims: ["24/7"]) فلا يُعدّ مخالفة: ترجمة ترد 24 ساعة، تأكيد علاء 24 نوفمبر 2026
+    if ((CONFIG.verifiedClaims ?? []).includes(r.name)) continue;
     if (!r.re.test(s) || excused(s, r.re, ctx)) continue;
     if (r.name === 'سعر' && !OFFERY.test(s) && !OURS.test(s)) continue;
     // سعر منقول عن مصدر منشور برصد مؤرّخ (قاعدة CLAUDE.md: كل رقم بمصدر وتاريخ) ليس عرضاً منّا
@@ -125,7 +127,7 @@ function enFault(s) {
 /** السكيما: لا تقييمات ولا مراجعات، ولا MedicalClinic/Physician إلا داخل ItemList (عيادات/أطباء الغير). */
 function schemaFaults(html) {
   const out = [];
-  for (const b of html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)) {
+  for (const b of html.matchAll(/<script[^>]*type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/g)) {
     let j; try { j = JSON.parse(b[1]); } catch { continue; }
     const walk = (n, inList) => {
       if (!n || typeof n !== 'object') return;

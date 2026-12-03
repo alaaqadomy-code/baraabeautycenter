@@ -19,14 +19,18 @@ const noMedia = css.replace(/@media[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, ' ');
 // عنصر position:fixed لا يوسّع الصفحة (لا يدخل عرض التمرير)، كهالة زخرفية تتبع المؤشر: تركيب براءة، 23 نوفمبر 2026
 const fixedRule = (i) => /position\s*:\s*fixed/.test(noMedia.slice(i).match(/\{[^{}]*\}/)?.[0] ?? '');
 for (const m of noMedia.matchAll(/([^{}]+)\{[^{}]*?(?:min-width|(?<!max-)width)\s*:\s*(\d{3,})px/g)) if (Number(m[2]) >= 360 && !fixedRule(m.index) && !/^\s*(html|body|\.container|img|svg|video|iframe)|table/i.test(m[1])) issues.push(`CSS :: عرض صلب ${m[2]}px خارج media: ${m[1].trim().slice(0, 50)}`);
-for (const m of noMedia.matchAll(/((?:header|nav|\.site-nav|\.header)[^{}]*)\{[^{}]*?\bheight\s*:\s*(\d{2,})px/g)) issues.push(`CSS :: ارتفاع هيدر صلب ${m[2]}px: ${m[1].trim().slice(0, 40)}`);
+// min-height ليست ارتفاعاً صلباً، وقاعدة فيها width بالبكسل أيقونة لا شريط (nav-caret): إنذار كاذب في ترجمة، 24 نوفمبر 2026
+for (const m of noMedia.matchAll(/((?:header|nav|\.site-nav|\.header)[^{}]*)\{([^{}]*?)(?<![-\w])height\s*:\s*(\d{2,})px/g)) if (!/(?<![-\w])width\s*:\s*\d+px/.test(noMedia.slice(m.index).match(/\{[^{}]*\}/)?.[0] ?? '')) issues.push(`CSS :: ارتفاع هيدر صلب ${m[3]}px: ${m[1].trim().slice(0, 40)}`);
+// أصناف حاويات التمرير المعرّفة في الـCSS نفسه (.article-table{overflow-x:auto}): الفاحص كان يقرأ HTML فقط
+const scrollClasses = new Set([...css.matchAll(/\.([\w-]+)\s*\{[^{}]*overflow(?:-x)?\s*:\s*(?:auto|scroll)/g)].map((m) => m[1]));
+const inScrollClass = (h) => [...h.matchAll(/class="([^"]*)"/g)].some((c) => c[1].split(/\s+/).some((k) => scrollClasses.has(k)));
 let tables = 0, sticky = 0;
 for (const { url, html } of all) {
   const main = html.match(/<main[\s\S]*?<\/main>/)?.[0] ?? html;
   for (const t of main.matchAll(/<table\b/g)) {
     tables++;
     const before = main.slice(Math.max(0, t.index - 400), t.index);
-    if (!/overflow-x[-:]\s*(auto|scroll)|overflow-x-auto|overflow-auto|table-lux|table-wrap/.test(before)) add(url, 'جدول بلا حاوية تمرير أفقي');
+    if (!/overflow-x[-:]\s*(auto|scroll)|overflow-x-auto|overflow-auto|table-lux|table-wrap/.test(before) && !inScrollClass(before)) add(url, 'جدول بلا حاوية تمرير أفقي');
   }
   for (const s of html.matchAll(/<(\w+)[^>]*style="([^"]*)"/g)) { if (s[1] === 'table' && /table-wrap|overflow-x/.test(html.slice(Math.max(0, s.index - 400), s.index))) continue; const w = s[2].match(/(?<!max-)(?:min-)?width\s*:\s*(\d{3,})px/); if (w && Number(w[1]) >= 360) add(url, `عرض صلب مضمّن ${w[1]}px في <${s[1]}>`); }
   const isSticky = /<header[^>]*class="[^"]*(sticky|fixed)/.test(html) || /header[^{]*\{[^}]*position\s*:\s*(sticky|fixed)/.test(css);

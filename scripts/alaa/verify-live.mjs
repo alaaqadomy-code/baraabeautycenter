@@ -6,7 +6,7 @@
  */
 import { existsSync } from 'node:fs';
 import { siteUrl } from './_site-url.mjs';
-import { CONFIG, localSitemap } from './_config.mjs';
+import { CONFIG, localSitemap, localSitemapUrls } from './_config.mjs';
 const arg = (n, d) => process.argv.find((x) => x.startsWith(`--${n}=`))?.slice(n.length + 3) ?? d;
 const BASE = arg('url', siteUrl()).replace(/\/+$/, ''); const HOST = new URL(BASE).host; const APEX = HOST.replace(/^www\./, '');
 const MAX = Number(arg('max', '0'));
@@ -28,7 +28,7 @@ try { const r = await fetchRetry(`${BASE}/robots.txt`); const t = await r.text()
 let urls = [], checked = 0;
 try { const r = await fetchRetry(`${BASE}${CONFIG.sitemapLive}`); if (r.status !== 200) fail(`${CONFIG.sitemapLive} ${r.status}`); else { const maps = [...(await r.text()).matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]); if (maps.length && !maps.every((u) => /\.xml$/.test(u))) { urls.push(...maps); maps.length = 0; } for (const m of maps) { const rr = await fetchRetry(m); if (rr.status !== 200) { fail(`خريطة فرعية ${m} ${rr.status}`); continue; } urls.push(...[...(await rr.text()).matchAll(/<loc>([^<]+)<\/loc>/g)].map((x) => x[1])); } pass(`خريطة الموقع: ${urls.length} رابطاً`); } } catch { fail('تعذّر جلب خريطة الموقع'); }
 // حارس النسخة الناقصة: الخريطة الحية لا تقلّ عن dist المحلي
-if (existsSync(localSitemap())) { const local = ((await import('node:fs')).readFileSync(localSitemap(), 'utf8').match(/<loc>/g) || []).length; if (urls.length && urls.length < local) fail(`الخريطة الحية ${urls.length} < المحلية ${local}: نُشرت نسخة ناقصة؟`); else if (urls.length) pass(`الخريطة الحية ${urls.length} = المحلية ${local}`); }
+if (existsSync(localSitemap())) { const local = localSitemapUrls().length; if (urls.length && urls.length < local) fail(`الخريطة الحية ${urls.length} < المحلية ${local}: نُشرت نسخة ناقصة؟`); else if (urls.length) pass(`الخريطة الحية ${urls.length} = المحلية ${local}`); }
 if (urls.length) {
   const list = MAX > 0 ? urls.slice(0, MAX) : urls; let bad = 0; checked = list.length;
   for (const u of list) { await sleep(120); try { const r = await fetchRetry(u, 'manual'); if (r.status !== 200) { fail(`${r.status} → ${u}`); bad++; } } catch (e) { fail(`تعذّر ${u}`); bad++; } }
@@ -44,7 +44,7 @@ if (!og) fail('الرئيسية بلا og:image'); else { try { const r = await 
 for (const a of [...CONFIG.liveAssets, '/_redirects']) { await sleep(200); try { const r = await fetchRetry(BASE + a); if (a === '/_redirects') { r.status === 404 ? pass('_redirects غير معروض (سليم)') : warn('_redirects معروض للعلن'); } else if (r.status !== 200) warn(`${a} يرجع ${r.status}`); } catch { warn(`تعذّر جلب ${a}`); } }
 try { const r = await fetchRetry(BASE + '/'); const miss = ['x-frame-options', 'x-content-type-options', 'referrer-policy', 'strict-transport-security'].filter((h) => !r.headers.get(h)); miss.length ? warn(`ترويسات أمان غائبة: ${miss.join(', ')}`) : pass('ترويسات الأمان مطبّقة'); } catch { warn('تعذّر فحص الترويسات'); }
 for (const s of CONFIG.bannedLive) if (home.includes(s)) fail(`نص ممنوع على الرئيسية الحية: ${s}`);
-const blocks = home.match(/<script type="application\/ld\+json">[\s\S]*?<\/script>/g) ?? []; let badLd = 0;
+const blocks = home.match(/<script[^>]*type="application\/ld\+json"[^>]*>[\s\S]*?<\/script>/g) ?? []; let badLd = 0;
 for (const b of blocks) { try { JSON.parse(b.replace(/^<script[^>]*>/, '').replace(/<\/script>$/, '')); } catch { badLd++; } }
 blocks.length && !badLd ? pass(`${blocks.length} كتل JSON-LD صالحة`) : fail('JSON-LD غائب أو معطوب على الرئيسية');
 console.log(`\n✓ ناجح (${ok.length}):`); ok.forEach((m) => console.log('  • ' + m));
