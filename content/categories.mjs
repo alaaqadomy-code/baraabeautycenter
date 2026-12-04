@@ -13,7 +13,7 @@ export const cats = [
     h1: 'تسريحات العرائس والسهرات والعناية بالشعر',
     desc: 'دليل تسريحات العرائس والسهرات: تسريحات مع الطرحة والتاج، لفة الحجاب للعروس المحجبة، السشوار، وكيف تجهزي شعرك قبل العرس. من براءة بيوتي سنتر بالزرقاء.',
     intro: 'تسريحات مع الطرحة والتاج، لفة الحجاب للعروس المحجبة، السشوار وتسريحات السهرة، وكيف تجهزي شعرك قبل العرس بأسابيع.',
-    posts: ['bridal-hairstyles-veil-zarqa', 'hijabi-bride-veil-crown', 'blowdry-hairstyles-zarqa', 'hair-care-before-wedding', 'make-blowdry-last'] },
+    posts: ['bridal-hairstyles-veil-zarqa', 'hijabi-bride-veil-crown', 'blowdry-hairstyles-zarqa', 'hair-care-before-wedding', 'make-blowdry-last', 'mother-of-bride-groom-hairstyles'] },
   { slug: 'hair-color-care', name: 'صبغات الشعر والعناية', pillar: ['/hair-color/', 'صبغة الشعر في الزرقاء'],
     h1: 'صبغات الشعر والبروتين والقصات',
     intro: 'كيف تختاري لون الصبغة حسب بشرتك، متى تختاري صبغة خالية من الأمونيا، الفرق بين البروتين والكيراتين، وقصات الشعر القصيرة حسب شكل الوجه.',
