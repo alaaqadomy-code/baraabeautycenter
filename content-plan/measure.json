@@ -1,7 +1,127 @@
 {
-  "date": "2026-11-23",
-  "impressions": 715,
-  "clicks": 7,
+  "date": "2026-12-04",
+  "impressions": 6648,
+  "clicks": 48,
   "stop": false,
-  "verdicts": {}
+  "verdicts": {
+    "/blog//": {
+      "verdict": "مبكر (11 يوماً من 28)",
+      "batch": "2026-11-23",
+      "baseline": "2026-11-23",
+      "impr": [
+        0,
+        0
+      ],
+      "clicks": [
+        0,
+        0
+      ],
+      "pos": [
+        0,
+        0
+      ]
+    },
+    "/blog/hijabi-engagement-makeup-guide": {
+      "verdict": "مبكر (11 يوماً من 28)",
+      "batch": "2026-11-23",
+      "baseline": "2026-11-23",
+      "impr": [
+        0,
+        0
+      ],
+      "clicks": [
+        0,
+        0
+      ],
+      "pos": [
+        0,
+        0
+      ]
+    },
+    "/blog/famous-makeup-artist-jordan": {
+      "verdict": "مبكر (11 يوماً من 28)",
+      "batch": "2026-11-23",
+      "baseline": "2026-11-23",
+      "impr": [
+        0,
+        0
+      ],
+      "clicks": [
+        0,
+        0
+      ],
+      "pos": [
+        0,
+        0
+      ]
+    },
+    "/blog/best-beauty-salon-zarqa": {
+      "verdict": "مبكر (1 يوماً من 28)",
+      "batch": "2026-12-03",
+      "baseline": "2026-11-23",
+      "impr": [
+        0,
+        0
+      ],
+      "clicks": [
+        0,
+        0
+      ],
+      "pos": [
+        0,
+        0
+      ]
+    },
+    "/blog/protein-vs-keratin": {
+      "verdict": "مبكر (1 يوماً من 28)",
+      "batch": "2026-12-03",
+      "baseline": "2026-11-23",
+      "impr": [
+        0,
+        0
+      ],
+      "clicks": [
+        0,
+        0
+      ],
+      "pos": [
+        0,
+        0
+      ]
+    },
+    "/blog/makeup-for-tan-skin": {
+      "verdict": "مبكر (1 يوماً من 28)",
+      "batch": "2026-12-03",
+      "baseline": "2026-11-23",
+      "impr": [
+        0,
+        0
+      ],
+      "clicks": [
+        0,
+        0
+      ],
+      "pos": [
+        0,
+        0
+      ]
+    },
+    "/blog/nail-colors-guide": {
+      "verdict": "مبكر (1 يوماً من 28)",
+      "batch": "2026-12-03",
+      "baseline": "2026-11-23",
+      "impr": [
+        0,
+        0
+      ],
+      "clicks": [
+        0,
+        0
+      ],
+      "pos": [
+        0,
+        0
+      ]
+    }
+  }
 }
