@@ -7,7 +7,8 @@
  *   • اسم الملف يبدأ بتاريخ الدفعة YYYY-MM-DD، والدفعة = كل ملفات ذلك التاريخ مجتمعة.
  *   • ≤ MAX_BATCH صفحات (افتراضي 5) في تاريخ الدفعة كله.
  *   • ≥ 7 أيام بين تاريخ الدفعة وآخر دفعة قبلها، ولا تاريخ في المستقبل (قرار علاء 1 ديسمبر 2026: دورة أسبوعية بصفحات مختلفة؛ كان 14 بقرار 23 نوفمبر. قفل الصفحة نفسها لم يتغيّر).
- *   • لا صفحة في الدفعة عُدّلت في دفعة خلال آخر 28 يوماً: كل صفحة تُقاس وحدها 28 يوماً قبل أن تُمسّ ثانية.
+ *   • قفلان مستقلان لكل صفحة (قرار علاء 3 ديسمبر 2026): عنوانها ووصفها لا يُعدَّلان ثانية قبل 14 يوماً، ومحتواها لا يُعدَّل ثانية قبل 28 يوماً
+ *     (تعديل القالب يُعدّ محتوى)، ولا يمنع أحد القفلين النوع الآخر. تعديل بلا ملف دفعة (تاريخ البناء) يقفل النوعين 28 يوماً.
  *   • إقرار المراجعة في الملف: "_review": { "humanizer": true, "date": "YYYY-MM-DD" } (ولا يُعدّ صفحة).
  *   node scripts/apply-patch.mjs <patch.json> --check   → يفحص البوابات فقط (رمز 1 عند أي رفض، 0 عند القبول) بلا أي كتابة؛
  *     وهو السلوك الأوتوماتيكي في مواقع وضع dist (تُعدَّل يدوياً، فلا كتابة من الأداة) حتى يُفحص التزامها بالدفعة قبل التعديل اليدوي (24 نوفمبر 2026)
@@ -20,6 +21,8 @@ import { pathToFileURL } from 'node:url';
 export const MAX_BATCH = Number(process.env.MAX_BATCH || 5), GAP_DAYS = 7, REPEAT_DAYS = 28, LIGHT_DAYS = 14;
 // قرار علاء 25 نوفمبر 2026: صفحة عُدّل عنوانها ووصفها في نتائج البحث فقط تُقفل 14 يوماً (أثر النقر يظهر سريعاً)، وأي تعديل محتوى (H1، نص، أسئلة) 28 يوماً
 export const LIGHT_FIELDS = ['metaTitle', 'metaDescription', 'seoTitle', 'seoDescription'];
+/** مفاتيح دفعة فيها حقل عنوان أو وصف بحث (وحده أو مع محتوى): تقفل العنوان. */
+export const titledSlugs = (j) => Object.entries(j).filter(([k, v]) => !k.startsWith('_') && v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).some((x) => LIGHT_FIELDS.includes(x))).map(([k]) => k);
 /** مفاتيح دفعة كل حقولها عنوان/وصف بحث فقط. */
 export const lightSlugs = (j) => Object.entries(j).filter(([k, v]) => !k.startsWith('_') && v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length && Object.keys(v).every((x) => LIGHT_FIELDS.includes(x))).map(([k]) => k);
 // «اليوم» بالتوقيت المحلي (عمّان) لا UTC: بين منتصف الليل والثالثة فجراً كان UTC يرفض دفعة بتاريخ اليوم المحلي
@@ -44,14 +47,20 @@ export function batchGate(files, target, review, today = localDay(), inPatchesDi
   // المطابقة بآخر جزء للطرفين؛ حد الخمس يبقى على المفاتيح كما هي حتى لا تُعدّ ar/x وen/x صفحة واحدة.
   const K = (x) => { let k = String(x).split('/').filter(Boolean).pop() || '/'; try { k = decodeURIComponent(k); } catch {} return k; };
   const age = (f) => { const x = DATE(f.name); return x && x < d ? (Date.parse(d) - Date.parse(x)) / 864e5 : null; };
-  const recent = new Set(files.flatMap((f) => { const a = age(f); return a == null ? [] : f.slugs.filter((s) => a < ((f.light ?? []).includes(s) ? LIGHT_DAYS : REPEAT_DAYS)).map(K); }));
+  // قفلان مستقلان لكل صفحة (قرار علاء 3 ديسمبر 2026، كان قفلاً واحداً بقرار 25 نوفمبر): تعديل عنوان ووصف يقفل العنوان LIGHT_DAYS،
+  // وتعديل محتوى أو قالب يقفل المحتوى REPEAT_DAYS، ولا يمنع أحدهما الآخر. دفعة محتوى غيّرت العنوان أيضاً (titled) تقفل الاثنين.
+  // نوع الصفحة في الدفعة الحالية: «عنوان ووصف» إن كانت في light في كل ملفات اليوم التي تذكرها، وإلا «محتوى».
+  const tgt = files.filter((f) => DATE(f.name) === d), lightNow = (s) => tgt.filter((f) => f.slugs.includes(s)).every((f) => (f.light ?? []).includes(s));
+  const locked = (pick, days) => new Set(files.flatMap((f) => { const a = age(f); return a == null || a >= days ? [] : pick(f).map(K); }));
+  const titleLock = locked((f) => [...(f.light ?? []), ...(f.titled ?? [])], LIGHT_DAYS), bodyLock = locked((f) => f.slugs.filter((s) => !(f.light ?? []).includes(s)), REPEAT_DAYS);
   // صفحة لها سجل دفعة خلال 28 يوماً يحكمها نوع تلك الدفعة، لا تاريخ البناء
   const known = new Set(files.flatMap((f) => { const a = age(f); return a != null && a < REPEAT_DAYS ? f.slugs.map(K) : []; }));
-  const again = [...same].filter((s) => recent.has(K(s)));
-  if (again.length) errs.push(`${again.length} صفحة عُدّلت في دفعة ولم تُقس بعد (القفل ${LIGHT_DAYS} يوماً للعنوان والوصف و${REPEAT_DAYS} للمحتوى): ${again.slice(0, 5).join('، ')}`);
+  const again = [...same].filter((s) => (lightNow(s) ? titleLock : bodyLock).has(K(s)));
+  if (again.length) errs.push(`${again.length} صفحة مقفلة للنوع نفسه من التعديل ولم تُقس بعد (قفل العنوان والوصف ${LIGHT_DAYS} يوماً وقفل المحتوى ${REPEAT_DAYS}، مستقلان): ${again.slice(0, 5).join('، ')}`);
+  // تعديل بلا ملف دفعة نوعه مجهول، فيقفل النوعين معاً.
   // وتعديل سبق الحزمة (بلا ملف دفعة) يُقرأ من تاريخ الصفحة في البناء (dateModified/datePublished): ثغرة ترجمة 24 نوفمبر 2026،
   // مجلد الدفعات فارغ فمرّت صفحات عُدّلت في 5 و21 نوفمبر
-  const pre = [...same].filter((s) => { const m = modified.get(K(s)); return !recent.has(K(s)) && !known.has(K(s)) && m && m < d && (Date.parse(d) - Date.parse(m)) / 864e5 < REPEAT_DAYS; });
+  const pre = [...same].filter((s) => { const m = modified.get(K(s)); return !known.has(K(s)) && m && m < d && (Date.parse(d) - Date.parse(m)) / 864e5 < REPEAT_DAYS; });
   if (pre.length) errs.push(`${pre.length} صفحة تاريخ تعديلها في البناء خلال آخر ${REPEAT_DAYS} يوماً ولم يُقس بعد: ${pre.slice(0, 5).map((x) => `${x} (${modified.get(K(x))})`).join('، ')}`);
   if (!(review && review.humanizer === true && /^\d{4}-\d{2}-\d{2}$/.test(review.date ?? ''))) errs.push('لا إقرار مراجعة: أضف "_review": { "humanizer": true, "date": "YYYY-MM-DD" } بعد مراجعة كل نص بـ humanizer');
   return errs;
@@ -77,7 +86,13 @@ if (process.argv.includes('--selftest')) {
     ['صفحة عُدّلت قبل الحزمة بـ19 يوماً (تاريخها في البناء)', batchGate([{ name: '2026-11-24-a.json', slugs: ['a', 'b'] }], '2026-11-24-a.json', ok, '2026-11-24', true, new Map([['a', '2026-11-05']])), 1],
     ['صفحة عُدّلت قبل الحزمة بـ40 يوماً', batchGate([{ name: '2026-11-24-a.json', slugs: ['a'] }], '2026-11-24-a.json', ok, '2026-11-24', true, new Map([['a', '2026-10-15']])), 0],
     ['عنوان ووصف فقط قبل 14 يوماً: يُسمح', batchGate([{ name: '2026-12-06-a.json', slugs: ['a', 'b'], light: ['a', 'b'] }, { name: '2026-12-20-a.json', slugs: ['a'] }], '2026-12-20-a.json', ok, '2026-12-20', true, new Map([['a', '2026-12-06']])), 0],
-    ['عنوان ووصف فقط قبل 13 يوماً: يُمنع', batchGate([{ name: '2026-12-07-a.json', slugs: ['a'], light: ['a'] }, { name: '2026-12-20-a.json', slugs: ['a'] }], '2026-12-20-a.json', ok, '2026-12-20'), 1],
+    ['عنوان بعد عنوان قبل 13 يوماً: يُمنع', batchGate([{ name: '2026-12-07-a.json', slugs: ['a'], light: ['a'] }, { name: '2026-12-20-a.json', slugs: ['a'], light: ['a'] }], '2026-12-20-a.json', ok, '2026-12-20'), 1],
+    ['محتوى بعد عنوان قبل 13 يوماً: يُسمح (قفلان مستقلان)', batchGate([{ name: '2026-12-07-a.json', slugs: ['a'], light: ['a'] }, { name: '2026-12-20-a.json', slugs: ['a'] }], '2026-12-20-a.json', ok, '2026-12-20'), 0],
+    ['عنوان بعد محتوى قبل 13 يوماً: يُسمح', batchGate([{ name: '2026-12-07-a.json', slugs: ['a'] }, { name: '2026-12-20-a.json', slugs: ['a'], light: ['a'] }], '2026-12-20-a.json', ok, '2026-12-20'), 0],
+    ['عنوان بعد محتوى غيّر العنوان أيضاً قبل 13 يوماً: يُمنع', batchGate([{ name: '2026-12-07-a.json', slugs: ['a'], titled: ['a'] }, { name: '2026-12-20-a.json', slugs: ['a'], light: ['a'] }], '2026-12-20-a.json', ok, '2026-12-20'), 1],
+    ['عنوان لصفحة في علامة قالب قبل 20 يوماً: يُسمح', batchGate([{ name: '2026-11-30-template.json', slugs: s(40) }, { name: '2026-12-20-a.json', slugs: ['ar/blog/p7'], light: ['ar/blog/p7'] }], '2026-12-20-a.json', ok, '2026-12-20'), 0],
+    ['عنوان لصفحة تاريخ بنائها قبل 19 يوماً بلا ملف دفعة: يُمنع (النوع مجهول)', batchGate([{ name: '2026-11-24-a.json', slugs: ['a'], light: ['a'] }], '2026-11-24-a.json', ok, '2026-11-24', true, new Map([['a', '2026-11-05']])), 1],
+    ['صفحة واحدة عنوان في ملف ومحتوى في ملف آخر اليوم نفسه: تُعامل محتوى', batchGate([{ name: '2026-12-07-a.json', slugs: ['a'] }, { name: '2026-12-20-a.json', slugs: ['a'], light: ['a'] }, { name: '2026-12-20-b.json', slugs: ['a'] }], '2026-12-20-b.json', ok, '2026-12-20'), 1],
     ['محتوى قبل 14 يوماً وعنوان لصفحة أخرى: الصفحة المحتوى مقفلة', batchGate([{ name: '2026-12-06-a.json', slugs: ['a', 'b'], light: ['b'] }, { name: '2026-12-20-a.json', slugs: ['a'] }], '2026-12-20-a.json', ok, '2026-12-20'), 1],
     ['مفتاح بمسار كامل وصفحته في علامة قالب بآخر جزء', batchGate([{ name: '2026-11-30-template.json', slugs: s(40) }, { name: '2026-12-20-a.json', slugs: ['ar/blog/p7'] }], '2026-12-20-a.json', ok, '2026-12-20'), 1],
     ['علامة بمسار كامل ومفتاح قصير', batchGate([{ name: '2026-12-06-a.json', slugs: ['ar/blog/a'] }, { name: '2026-12-20-a.json', slugs: ['a'] }], '2026-12-20-a.json', ok, '2026-12-20'), 1],
@@ -100,8 +115,8 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   for (const k of Object.keys(patches)) if (k.startsWith('_')) delete patches[k];
   const today = check && /^\d{4}-\d{2}-\d{2}/.test(basename(file)) && basename(file).slice(0, 10) <= localDay() ? basename(file).slice(0, 10) : localDay();
   const dir = dirname(file); const files = existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => ({ name: f, slugs: (() => { const j = JSON.parse(readFileSync(`${dir}/${f}`, 'utf8')); return [...Object.keys(j).filter((k) => !k.startsWith('_')), ...(j._pages ?? []).map((u) => String(u).split('/').pop())]; })() })) : [];
-  for (const f of files) { try { f.light = lightSlugs(JSON.parse(readFileSync(`${dir}/${f.name}`, 'utf8'))); } catch { f.light = []; } }
-  if (!files.some((f) => f.name === basename(file))) files.push({ name: basename(file), slugs: Object.keys(patches) });
+  for (const f of files) { try { const j = JSON.parse(readFileSync(`${dir}/${f.name}`, 'utf8')); f.light = lightSlugs(j); f.titled = titledSlugs(j); } catch { f.light = []; f.titled = []; } }
+  if (!files.some((f) => f.name === basename(file))) files.push({ name: basename(file), slugs: Object.keys(patches), light: lightSlugs(patches), titled: titledSlugs(patches) });
   const inPatches = resolve(dir).toLowerCase() === resolve('content-plan/patches').toLowerCase();
   // آخر تاريخ نشر/تعديل لكل صفحة من JSON-LD في البناء (إن وُجد)، بآخر جزء من الرابط مفتاحاً كمفاتيح الدفعة
   const modified = new Map(); const dist = await import('./_dist.mjs');
