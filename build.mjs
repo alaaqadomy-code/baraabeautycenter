@@ -295,7 +295,7 @@ const faqHome = [
   ["هل السنتر للسيدات بس؟", `نعم، ${B.name} صالون تجميل للسيدات فقط، بأجواء نسائية وخصوصية تامة: الفريق نسائي بالكامل، والصالون مغلق عن الشارع، وما بيدخل أي شخص من خارج الفريق وقت الخدمة.`],
   ["هل براءة بيوتي سنتر صالون سيدات ولا مركز تجميل؟", `الاثنين: صالون سيدات ومن مراكز التجميل النسائية بالزرقاء، فيه مكياج وشعر وأظافر وبشرة تحت سقف واحد، في ${B.area}. يعني بتقدري تجهزي شعرك ومكياجك وأظافرك بنفس الزيارة بدون تنقّل بين أكثر من مكان.`],
   ["وين ألاقي كوافيرة منيحة بالزرقاء؟", `${B.name} مركز تجميل نسائي (بيوتي سنتر) في ${B.area} بالزرقاء: مكياج، استشوار وتسريحات، صبغة وميش، بروتين، أظافر وبشرة. وفي كوافيرة منازل للخدمة بالبيت بالزرقاء وعمّان وباقي المحافظات المغطاة.`],
-  ["شو أفضل صالون تجميل في الزرقاء؟", `اختاري الصالون من أعماله الحقيقية وتقييمات زبوناته. ${B.name} صالون تجميل نسائي في ${B.area} بالزرقاء، معروف بمكياج العرائس مع خبيرة المكياج ${B.owner}، وفيه شعر وأظافر وبشرة وخدمة منزلية. اقرئي <a href="/blog/best-beauty-salon-zarqa/">كيف تختاري أفضل صالون بالزرقاء</a>.`],
+  ["شو أفضل صالون تجميل في الزرقاء؟", `اختاري الصالون من أعماله الحقيقية وتقييمات زبوناته. ${B.name} صالون تجميل نسائي في ${B.area} بالزرقاء، معروف بمكياج العرائس مع خبيرة المكياج ${B.owner}، وفيه شعر وأظافر وبشرة وخدمة منزلية. اقرئي <a href="/blog/zarqa-salons/">كيف تختاري أفضل صالون بالزرقاء</a>.`],
   ["مين خبيرة المكياج في السنتر؟", `${B.owner}، خبيرة مكياج العرائس وصاحبة السنتر، وبتقدّم دورات خاصة وماستر كلاس. شغلها منشور على <a href="${B.ig}" target="_blank" rel="noopener">إنستغرام</a> (+${B.igFollowers} متابع)، وتعرّفي عليها كـ<a href="/makeup-artist/">ميك اب ارتست الزرقاء</a>.`],
 ];
 const faqBridal = [
@@ -974,6 +974,7 @@ const hubPage = c => {
     schema: [{ '@type': 'CollectionPage', '@id': `${SITE}${path}#hub`, name: c.h1, description: c.intro, url: `${SITE}${path}`, inLanguage: 'ar-JO',
       isPartOf: { '@id': `${SITE}/blog/#blog` }, about: c.name, ...(c.pillar ? { relatedLink: SITE + c.pillar[0] } : {}),
       mainEntity: { '@type': 'ItemList', numberOfItems: c.items.length, itemListElement: c.items.map((p, i) => ({ '@type': 'ListItem', position: i + 1, url: `${SITE}/blog/${p.slug}/`, name: p.title })) } },
+      ...(c.faq ? [faqLD(c.faq)] : []),
       crumbLD([['الرئيسية', '/'], ['المدونة', '/blog/'], [c.name, path]])],
     body: `
 <section class="hero hero--blog"><div class="wrap">
@@ -982,7 +983,7 @@ const hubPage = c => {
   <p class="hero__lead">${c.introHtml || c.intro}</p>
   ${c.pillar ? `<p class="hero__cta"><a class="btn" href="${c.pillar[0]}">${c.pillar[1]} ${I.arrow}</a></p>` : ''}
 </div></section>
-${hubs[c.slug] ? `<section class="sec sec--light post"><div class="wrap"><div class="prose" style="max-width:76ch;margin:0 auto">${hubs[c.slug]}</div></div></section>` : ''}
+${hubs[c.slug] ? `<section class="sec sec--light post"><div class="wrap"><div class="prose" style="max-width:76ch;margin:0 auto">${hubs[c.slug]}${c.faq ? `<h2>أسئلة شائعة</h2>${c.faq.map(([q, a]) => `<h3>${q}</h3><p>${a}</p>`).join('')}` : ''}</div></div></section>` : ''}
 <section class="sec sec--light" style="padding-top:60px"><div class="wrap">
 <nav class="catnav" aria-label="تصنيفات المدونة">${cats.map(x => `<a href="/blog/${x.slug}/"${x === c ? ' aria-current="page"' : ''}>${x.name} <small>${x.items.length}</small></a>`).join('')}</nav>
 <div class="pgrid">${c.items.map(postCard).join('')}</div></div></section>
@@ -1136,13 +1137,13 @@ writeFileSync(`${OUT}/_headers`, `/*
 /main.js
   Cache-Control: public, max-age=31536000, immutable
 `);
-writeFileSync(`${OUT}/_redirects`, ['irbid', 'salt', 'madaba', 'aqaba', 'zarqa', 'amman', 'mafraq', 'jerash', 'ajloun'].map(c => `/home-service/${c}/ /home-service/ 301`).join('\n') + '\n');
+writeFileSync(`${OUT}/_redirects`, ['irbid', 'salt', 'madaba', 'aqaba', 'zarqa', 'amman', 'mafraq', 'jerash', 'ajloun'].map(c => `/home-service/${c}/ /home-service/ 301`).join('\n') + '\n/blog/best-beauty-salon-zarqa/ /blog/zarqa-salons/ 301\n');
 writeFileSync(`${OUT}/robots.txt`, `User-agent: *\nAllow: /\n\nSitemap: ${SITE}/sitemap.xml\n`);
 writeFileSync(`${OUT}/f5dd5f7e8e0cbbbe898342bace087e6e.txt`, 'f5dd5f7e8e0cbbbe898342bace087e6e');
 const maxDate = list => list.map(p => p.updated || p.date).sort().pop();
 const lastmod = path => {
   const post = posts.find(p => path === `/blog/${p.slug}/`); if (post) return post.updated || post.date;
-  const cat = cats.find(c => path === `/blog/${c.slug}/`); if (cat) return maxDate(cat.items);
+  const cat = cats.find(c => path === `/blog/${c.slug}/`); if (cat) return cat.updated && cat.updated > maxDate(cat.items) ? cat.updated : maxDate(cat.items);
   if (path === '/blog/') return maxDate(posts);
   if (path === '/prices/') { if (!/^\d{4}-\d{2}-\d{2}$/.test(prices.updated || '')) throw new Error('prices: updated missing'); return prices.updated; }
   return pageDate(path);
