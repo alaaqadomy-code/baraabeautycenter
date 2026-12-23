@@ -16,7 +16,7 @@ export const pageUpdated = {
   '/en/': '2026-10-31',
   '/protein-keratin/': '2026-11-05',
   '/hair-color/': '2026-11-05',
-  '/nails/': '2026-11-04',
+  '/nails/': '2026-12-23',
   '/lashes/': '2026-10-31',
   '/eyebrows/': '2026-11-04',
   '/facial/': '2026-11-05',
