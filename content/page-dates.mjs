@@ -12,7 +12,7 @@ export const pageUpdated = {
   '/evening-makeup/': '2026-10-31',
   '/hair-styling/': '2026-10-31',
   '/henna-makeup/': '2026-10-31',
-  '/amman-makeup-artist/': '2026-10-31',
+  '/amman-makeup-artist/': '2026-12-25',
   '/en/': '2026-10-31',
   '/protein-keratin/': '2026-11-05',
   '/hair-color/': '2026-11-05',
